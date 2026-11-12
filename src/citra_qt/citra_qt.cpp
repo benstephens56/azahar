@@ -1794,9 +1794,9 @@ void GMainWindow::ShutdownGame() {
     emu_frametime_label->setVisible(false);
     notification_led->setColor(QColor(0, 0, 0));
 
-    UpdateSaveStates();
-
     emulation_running = false;
+
+    UpdateSaveStates();
 
     game_title.clear();
     UpdateWindowTitle();
@@ -1856,7 +1856,10 @@ void GMainWindow::UpdateRecentFiles() {
 }
 
 void GMainWindow::UpdateSaveStates() {
-    if (!system.IsPoweredOn()) {
+    // Use whether an application is running in the UI, not System::IsPoweredOn: the emulated system
+    // is briefly powered off whenever a savestate is loaded (also by the TAS editor) or the
+    // application restarts, and disabling the menus then would leave them disabled.
+    if (!emulation_running) {
         ui->menu_Load_State->setEnabled(false);
         ui->menu_Save_State->setEnabled(false);
         // Disable the slot actions too so that their hotkeys (e.g. number keys) do not swallow
@@ -1878,6 +1881,11 @@ void GMainWindow::UpdateSaveStates() {
     for (u32 i = 0; i < Core::SaveStateSlotCount; ++i) {
         actions_load_state[i]->setEnabled(true);
         actions_save_state[i]->setEnabled(true);
+    }
+
+    // The slot names are refreshed the next time, once the system is back on
+    if (!system.IsPoweredOn()) {
+        return;
     }
 
     oldest_slot = newest_slot = 1;
@@ -3056,7 +3064,7 @@ void GMainWindow::TriggerRotateScreens() {
 }
 
 void GMainWindow::OnSaveState() {
-    if (!system.IsPoweredOn()) {
+    if (!emulation_running) {
         return;
     }
 
@@ -3071,17 +3079,19 @@ void GMainWindow::OnSaveState() {
 }
 
 void GMainWindow::OnLoadState() {
-    if (!system.IsPoweredOn()) {
+    if (!emulation_running) {
         return;
     }
 
     QAction* action = qobject_cast<QAction*>(sender());
     ASSERT(action);
 
-    // Slot actions are always enabled while running (for their hotkeys), so ignore empty slots
+    // Slot actions are always enabled while running (for their hotkeys), so ignore empty slots.
+    // (While the system is briefly off, e.g. during another load, the emulator checks the slot.)
     const u32 slot = action->data().toUInt();
     u64 title_id{};
-    if (system.GetAppLoader().ReadProgramId(title_id) == Loader::ResultStatus::Success) {
+    if (system.IsPoweredOn() &&
+        system.GetAppLoader().ReadProgramId(title_id) == Loader::ResultStatus::Success) {
         const auto info = Core::GetSaveStateInfo(title_id, movie.GetCurrentMovieID(), slot);
         if (info.slot != slot) {
             return;
