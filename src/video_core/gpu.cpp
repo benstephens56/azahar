@@ -222,6 +222,9 @@ Result GPU::Execute(const Service::GSP::Command& command) {
         if (params.start1 != 0) {
             const auto start = translate(params.start1, params.end1);
             if (!start) {
+                LOG_ERROR(HW_GPU,
+                          "[GSPDIAG] Memory fill buffer 1 rejected: start 0x{:08X} end 0x{:08X}",
+                          params.start1, params.end1);
                 result = ResultInvalidGpuBuffer;
                 break;
             }
@@ -234,6 +237,9 @@ Result GPU::Execute(const Service::GSP::Command& command) {
         if (params.start2 != 0) {
             const auto start = translate(params.start2, params.end2);
             if (!start) {
+                LOG_ERROR(HW_GPU,
+                          "[GSPDIAG] Memory fill buffer 2 rejected: start 0x{:08X} end 0x{:08X}",
+                          params.start2, params.end2);
                 result = ResultInvalidGpuBuffer;
                 break;
             }

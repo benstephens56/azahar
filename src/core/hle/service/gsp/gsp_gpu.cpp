@@ -128,11 +128,20 @@ InterruptRelayQueue* GSP_GPU::GetInterruptRelayQueue(u32 thread_id) {
 }
 
 bool GSP_GPU::HasGpuRight(Kernel::HLERequestContext& ctx) {
-    return GetSessionData(ctx.Session())->thread_id == thread_id_with_rights;
+    const u32 caller_thread_id = GetSessionData(ctx.Session())->thread_id;
+    const bool has_right = caller_thread_id == thread_id_with_rights;
+    if (!has_right) {
+        LOG_ERROR(Service_GSP,
+                  "[GSPDIAG] Refused command 0x{:04X} without GPU right (caller thread {}, "
+                  "right holder {})",
+                  ctx.CommandID(), caller_thread_id, thread_id_with_rights);
+    }
+    return has_right;
 }
 
 void GSP_GPU::ClientDisconnected(std::shared_ptr<Kernel::ServerSession> server_session) {
     SessionData* session_data = GetSessionData(server_session);
+    LOG_ERROR(Service_GSP, "[GSPDIAG] Client of thread {} disconnected", session_data->thread_id);
     session_data->interrupt_event = nullptr;
     session_data->registered = false;
     std::erase_if(right_waiters, [session_data](const RightWaitContext& waiter) {
@@ -332,6 +341,7 @@ void GSP_GPU::WriteHWRegsWithMask(Kernel::HLERequestContext& ctx) {
     // skipped.
     // TODO(PabloMK7): Handle LCD state here properly.
     if (reg_addr == 0x400424 && src_data.size() == 0x50) {
+        LOG_ERROR(Service_GSP, "[GSPDIAG] Skipped WriteHWRegsWithMask at 0x400424 size 0x50");
         rb.Push(ResultSuccess);
         return;
     }
@@ -874,6 +884,8 @@ void GSP_GPU::TriggerCmdReqQueue(Kernel::HLERequestContext& ctx) {
 
         // The GSP module stores the error of a failed command and keeps going.
         if (result.IsError()) {
+            LOG_ERROR(Service_GSP, "[GSPDIAG] GX command 0x{:02X} failed with 0x{:08X}",
+                      static_cast<u32>(command.id.Value()), result.raw);
             command_buffer->unk[0] = result.raw;
             command_buffer->status.Assign(CommandBuffer::STATUS_CMD_FAILED);
         }
@@ -1152,11 +1164,18 @@ bool GSP_GPU::GrantGpuRight(u32 thread_id, u32 client_thread_id, const Kernel::P
         rasterizer->SwitchDiskResources(program_id);
     }
 
+    LOG_ERROR(Service_GSP, "[GSPDIAG] GPU right granted to thread {} (was {})", thread_id,
+              thread_id_with_rights);
     thread_id_with_rights = thread_id;
     active_client_thread_id = client_thread_id;
 
     for (u32 screen_id = 0; screen_id < 2; ++screen_id) {
-        GetFrameBufferUpdate(thread_id_with_rights, screen_id)->is_dirty = 0;
+        auto* update = GetFrameBufferUpdate(thread_id_with_rights, screen_id);
+        if (update->is_dirty) {
+            LOG_ERROR(Service_GSP, "[GSPDIAG] Dropped pending framebuffer update of screen {}",
+                      screen_id);
+        }
+        update->is_dirty = 0;
     }
     return !load_crashed;
 }
@@ -1215,6 +1234,7 @@ Result GSP_GPU::AcquireGpuRight(const Kernel::HLERequestContext& ctx,
 }
 
 void GSP_GPU::DoResetGpuCore() {
+    LOG_ERROR(Service_GSP, "[GSPDIAG] GPU core reset");
     // The GSP module turns on the LCD force black of both screens, resets and reinitialises the
     // GPU and applies the framebuffers again. The screens stay black until SetLcdForceBlack(0)
     // is called. TODO(PabloMK7): Emulate the low level details of a GPU reset.
@@ -1291,6 +1311,7 @@ void GSP_GPU::ReleaseRight(const SessionData* session_data) {
         return;
     }
 
+    LOG_ERROR(Service_GSP, "[GSPDIAG] GPU right released by thread {}", thread_id_with_rights);
     thread_id_with_rights = std::numeric_limits<u32>::max();
     active_client_thread_id = std::numeric_limits<u32>::max();
 
